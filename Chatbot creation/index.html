@@ -1,0 +1,199 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Chatbot</title>
+  <style>
+    * { box-sizing: border-box; transition: all 0.2s ease; }
+    body {
+      margin: 0;
+      font-family: "Segoe UI", Roboto, sans-serif;
+      background: #f9fafb;
+      height: 100vh;
+      display: flex;
+      overflow: hidden;
+      color: #111827;
+    }
+    .sidebar {
+      width: 280px; background: #1e293b; color: white;
+      display: flex; flex-direction: column; padding: 20px;
+      border-right: 1px solid #334155;
+    }
+    .sidebar h2 {
+      margin: 0 0 10px; font-size: 1.2em; text-align: center; color: #e2e8f0;
+    }
+    .new-chat {
+      background: #4f46e5; color: white; border: none;
+      padding: 10px 16px; border-radius: 10px; font-weight: 600;
+      cursor: pointer; margin-bottom: 12px;
+    }
+    .new-chat:hover { background: #4338ca; }
+    .history { flex: 1; overflow-y: auto; margin-top: 5px; }
+    .history-item {
+      background: #334155; padding: 10px 12px; border-radius: 10px;
+      margin-bottom: 8px; cursor: pointer; color: #f8fafc;
+      font-size: 0.95em; word-break: break-word;
+    }
+    .history-item:hover { background: #475569; }
+    .chat-area {
+      flex: 1; display: flex; flex-direction: column; background: white; height: 100vh;
+    }
+    .header {
+      background: linear-gradient(90deg, #4f46e5, #3b82f6);
+      color: white; text-align: center; padding: 16px;
+      font-size: 1.2em; font-weight: 600; letter-spacing: 0.5px;
+      box-shadow: 0 2px 5px rgba(0,0,0,0.1);
+    }
+    #chat-box {
+      padding: 20px; flex: 1; overflow-y: auto;
+      display: flex; flex-direction: column; gap: 10px; background: #f9fafb;
+    }
+    .message {
+      max-width: 75%; padding: 10px 14px; border-radius: 16px;
+      line-height: 1.4; word-wrap: break-word;
+      box-shadow: 0 2px 6px rgba(0, 0, 0, 0.05);
+    }
+    .user { align-self: flex-end; background: #3b82f6; color: white; border-bottom-right-radius: 4px; }
+    .bot { align-self: flex-start; background: #f3f4f6; color: #111827; border-bottom-left-radius: 4px; }
+    .typing { font-style: italic; color: #9ca3af; font-size: 0.9em; align-self: flex-start; }
+    .input-area {
+      display: flex; border-top: 1px solid #e5e7eb;
+      background: #f9fafb; padding: 12px; align-items: center;
+    }
+    input {
+      flex: 1; padding: 10px 14px; border: 1px solid #d1d5db;
+      border-radius: 12px; outline: none; font-size: 0.95em;
+    }
+    input:focus {
+      border-color: #3b82f6;
+      box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.2);
+    }
+    button {
+      background: #4f46e5; color: white; border: none;
+      padding: 10px 18px; border-radius: 12px;
+      margin-left: 8px; font-weight: 600; cursor: pointer;
+    }
+    button:hover { background: #4338ca; }
+  </style>
+</head>
+<body>
+  <div class="sidebar">
+    <h2>Chatbot</h2>
+    <button class="new-chat" id="new-chat">+ New Chat</button>
+    <div class="history" id="history"></div>
+  </div>
+
+  <div class="chat-area">
+    <div class="header">💬 Chatbot</div>
+    <div id="chat-box"></div>
+    <div class="input-area">
+      <input type="text" id="user-input" placeholder="Type a message..." />
+      <button id="send-btn">Send</button>
+    </div>
+  </div>
+
+  <script>
+    const chatBox = document.getElementById("chat-box");
+    const input = document.getElementById("user-input");
+    const sendBtn = document.getElementById("send-btn");
+    const historyContainer = document.getElementById("history");
+    const newChatBtn = document.getElementById("new-chat");
+
+    const API_BASE = "http://127.0.0.1:8000";
+    let currentSessionId = null;
+
+    // 🆕 Create a new chat session
+    async function startNewChat() {
+      const res = await fetch(`${API_BASE}/new_chat`);
+      const data = await res.json();
+      currentSessionId = data.session_id;
+      chatBox.innerHTML = "";
+      appendMessage("👋 New chat started.", "bot");
+    }
+
+    // 💬 Send user message
+    async function sendMessage() {
+      const message = input.value.trim();
+      if (!message) return;
+      if (!currentSessionId) await startNewChat();
+
+      appendMessage(message, "user");
+      input.value = "";
+
+      const typing = document.createElement("div");
+      typing.classList.add("typing");
+      typing.textContent = "Chatbot is typing...";
+      chatBox.appendChild(typing);
+      chatBox.scrollTop = chatBox.scrollHeight;
+
+      try {
+        const response = await fetch(`${API_BASE}/chat/${currentSessionId}`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ message }),
+        });
+
+        const data = await response.json();
+        chatBox.removeChild(typing);
+        const reply = data.reply || data.error || "Sorry, I didn’t understand that.";
+        appendMessage(reply, "bot");
+
+        loadHistory(); // Refresh history
+      } catch (err) {
+        chatBox.removeChild(typing);
+        appendMessage("⚠️ Server error — check backend.", "bot");
+      }
+    }
+
+    // 📜 Load all chat session previews
+    async function loadHistory() {
+      try {
+        const res = await fetch(`${API_BASE}/history`);
+        const data = await res.json();
+        historyContainer.innerHTML = "";
+        data.forEach(item => {
+          const div = document.createElement("div");
+          div.classList.add("history-item");
+          div.textContent = item.preview;
+          div.onclick = () => loadConversation(item.session_id);
+          historyContainer.appendChild(div);
+        });
+      } catch (err) {
+        console.error("Failed to load history:", err);
+      }
+    }
+
+    // 🧾 Load one conversation
+    async function loadConversation(sessionId) {
+      currentSessionId = sessionId;
+      chatBox.innerHTML = "";
+      const res = await fetch(`${API_BASE}/history/${sessionId}`);
+      const messages = await res.json();
+
+      messages.forEach(m => {
+        appendMessage(m.user_message, "user");
+        appendMessage(m.bot_reply, "bot");
+      });
+    }
+
+    function appendMessage(text, sender) {
+      const msg = document.createElement("div");
+      msg.classList.add("message", sender);
+      msg.textContent = text;
+      chatBox.appendChild(msg);
+      chatBox.scrollTop = chatBox.scrollHeight;
+    }
+
+    newChatBtn.addEventListener("click", startNewChat);
+    sendBtn.addEventListener("click", sendMessage);
+    input.addEventListener("keydown", e => {
+      if (e.key === "Enter") sendMessage();
+    });
+
+    // 🟢 On load
+    loadHistory();
+    startNewChat();
+  </script>
+</body>
+</html>
